@@ -42,6 +42,45 @@ export default function LoginPage() {
     setResendIn(seconds);
   };
 
+  const postJson = async (url: string, body: unknown) => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45_000);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: controller.signal,
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      let data: { success?: boolean; message?: string; data?: Record<string, unknown> } = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(
+          res.ok
+            ? "Unexpected server response. Please try again."
+            : `Server error (${res.status}). Please try again.`
+        );
+      }
+      return { res, data };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const networkMessage = (err: unknown) => {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return "Request timed out. Check your connection and try again.";
+    }
+    if (err instanceof Error && err.message && !/Failed to fetch|NetworkError/i.test(err.message)) {
+      return err.message;
+    }
+    return "Connection problem on this network. Switch Wi‑Fi/data or retry — if OTP arrived, enter it below.";
+  };
+
   const handleCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -51,12 +90,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
+      const { data } = await postJson("/api/auth/login", { email, password });
       if (!data.success) {
         setError(data.message || "Login failed");
         return;
@@ -71,8 +105,8 @@ export default function LoginPage() {
       }
 
       finishLogin();
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      setError(networkMessage(err));
     } finally {
       setLoading(false);
     }
@@ -83,12 +117,7 @@ export default function LoginPage() {
     setError("");
     setResending(true);
     try {
-      const res = await fetch("/api/auth/resend-login-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const data = await res.json();
+      const { res, data } = await postJson("/api/auth/resend-login-otp", { email });
       if (!data.success) {
         setError(data.message || "Could not resend OTP");
         if (res.status === 429) {
@@ -100,8 +129,8 @@ export default function LoginPage() {
       if (data.data?.previewUrl) setPreviewUrl(String(data.data.previewUrl));
       setMessage(data.message || "A new OTP was sent.");
       startResendCooldown(Number(data.data?.cooldownSeconds) || 45);
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      setError(networkMessage(err));
     } finally {
       setResending(false);
     }
@@ -119,19 +148,14 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/verify-login-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp }),
-      });
-      const data = await res.json();
+      const { data } = await postJson("/api/auth/verify-login-otp", { email, otp });
       if (!data.success) {
         setError(data.message || "Invalid OTP");
         return;
       }
       finishLogin();
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      setError(networkMessage(err));
     } finally {
       setLoading(false);
     }

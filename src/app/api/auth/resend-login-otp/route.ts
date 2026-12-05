@@ -1,9 +1,10 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { isSmtpConfigured, sendOtpEmail } from "@/services/email.service";
+import { sendWithTimeout } from "@/lib/smtp-send";
 
 const schema = z.object({
   email: z.string().email(),
@@ -74,7 +75,28 @@ export async function POST(request: NextRequest) {
       data: { otpCode: otp, otpExpiry },
     });
 
-    const mail = await sendOtpEmail(user.email, otp, "login");
+    const mailPromise = sendOtpEmail(user.email, otp, "login");
+    const mail = await sendWithTimeout(mailPromise, 6_000);
+
+    if (mail.timedOut) {
+      after(() => {
+        void mailPromise.then((result) => {
+          if (!result.sent) {
+            console.error("[resend login otp deferred]", result.reason || "send failed");
+          }
+        });
+      });
+      return successResponse(
+        {
+          email: user.email,
+          emailDelivered: false,
+          previewUrl: null,
+          cooldownSeconds: Math.ceil(RESEND_COOLDOWN_MS / 1000),
+        },
+        `New OTP is being sent to ${user.email}. Check inbox/spam shortly.`
+      );
+    }
+
     if (!mail.sent) {
       console.error("[resend login otp]", mail.reason || "send failed");
       const isAuthFail = /535|authentication|Invalid login/i.test(mail.reason || "");

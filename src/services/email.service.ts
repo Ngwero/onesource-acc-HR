@@ -141,9 +141,9 @@ function getSmtpTransporter(smtp: SmtpConfig): Transporter {
     pool: true,
     maxConnections: 1,
     maxMessages: 50,
-    connectionTimeout: 8_000,
-    greetingTimeout: 8_000,
-    socketTimeout: 15_000,
+    connectionTimeout: 6_000,
+    greetingTimeout: 6_000,
+    socketTimeout: 12_000,
   });
   smtpTransporterKey = key;
   return smtpTransporter;

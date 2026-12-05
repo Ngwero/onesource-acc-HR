@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth";
@@ -7,6 +7,7 @@ import { successResponse, errorResponse } from "@/lib/api-response";
 import { logLogin } from "@/services/audit.service";
 import { getClientInfo } from "@/lib/api-middleware";
 import { isSmtpConfigured, sendOtpEmail } from "@/services/email.service";
+import { sendWithTimeout } from "@/lib/smtp-send";
 
 export async function POST(request: NextRequest) {
   try {
@@ -58,8 +59,29 @@ export async function POST(request: NextRequest) {
       data: { otpCode: otp, otpExpiry },
     });
 
-    // Await delivery so a bad SMTP password isn't reported as "OTP sent".
-    const mail = await sendOtpEmail(user.email, otp, "login");
+    // Bound wait so slow SMTP / weak mobile networks don't show "Network error".
+    const mailPromise = sendOtpEmail(user.email, otp, "login");
+    const mail = await sendWithTimeout(mailPromise, 6_000);
+
+    if (mail.timedOut) {
+      after(() => {
+        void mailPromise.then((result) => {
+          if (!result.sent) {
+            console.error("[login otp email deferred]", result.reason || "send failed");
+          }
+        });
+      });
+      return successResponse(
+        {
+          requiresOtp: true,
+          email: user.email,
+          emailDelivered: false,
+          previewUrl: null,
+        },
+        `Password verified. OTP is being sent to ${user.email}. Use Resend if it does not arrive.`
+      );
+    }
+
     if (!mail.sent) {
       console.error("[login otp email]", mail.reason || "send failed");
       const isAuthFail = /535|authentication|Invalid login/i.test(mail.reason || "");

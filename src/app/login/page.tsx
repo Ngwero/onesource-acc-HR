@@ -21,6 +21,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
@@ -29,6 +31,16 @@ export default function LoginPage() {
       setMessage("You were signed out due to inactivity. Please sign in again.");
     }
   }, []);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = window.setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendIn]);
+
+  const startResendCooldown = (seconds = 45) => {
+    setResendIn(seconds);
+  };
 
   const handleCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +66,7 @@ export default function LoginPage() {
         if (data.data.previewUrl) setPreviewUrl(String(data.data.previewUrl));
         setMessage(data.message || "Enter the OTP sent to your email.");
         setStep("otp");
+        startResendCooldown(45);
         return;
       }
 
@@ -62,6 +75,35 @@ export default function LoginPage() {
       setError("Network error. Please try again.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendIn > 0 || resending || loading) return;
+    setError("");
+    setResending(true);
+    try {
+      const res = await fetch("/api/auth/resend-login-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setError(data.message || "Could not resend OTP");
+        if (res.status === 429) {
+          const match = String(data.message || "").match(/(\d+)s/);
+          if (match) startResendCooldown(Number(match[1]));
+        }
+        return;
+      }
+      if (data.data?.previewUrl) setPreviewUrl(String(data.data.previewUrl));
+      setMessage(data.message || "A new OTP was sent.");
+      startResendCooldown(Number(data.data?.cooldownSeconds) || 45);
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -265,7 +307,7 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={loading || otp.length !== 6}
+                disabled={loading || resending || otp.length !== 6}
                 className="login-submit"
               >
                 {loading ? (
@@ -280,7 +322,20 @@ export default function LoginPage() {
 
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || resending || resendIn > 0}
+                onClick={() => void handleResendOtp()}
+                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-[#105820] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {resending
+                  ? "Sending..."
+                  : resendIn > 0
+                    ? `Resend OTP in ${resendIn}s`
+                    : "Resend OTP"}
+              </button>
+
+              <button
+                type="button"
+                disabled={loading || resending}
                 onClick={() => {
                   setStep("credentials");
                   setOtp("");
@@ -288,6 +343,7 @@ export default function LoginPage() {
                   setPreviewUrl("");
                   setMessage("");
                   setError("");
+                  setResendIn(0);
                 }}
                 className="w-full text-sm font-medium text-slate-500 hover:text-slate-800"
               >

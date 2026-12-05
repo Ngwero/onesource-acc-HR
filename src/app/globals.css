@@ -45,6 +45,8 @@ body {
 .login-page .login-brand img,
 .login-page .login-brand-light img {
   filter: none;
+  background: transparent;
+  mix-blend-mode: normal;
 }
 
 .login-hero {

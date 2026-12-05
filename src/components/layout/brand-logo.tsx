@@ -15,7 +15,7 @@ const heights = {
   lg: "h-14 w-auto max-w-[240px]",
 };
 
-const LOGO_LIGHT = "/one-source-logo-light.png";
+const LOGO_LIGHT = "/one-source-logo-light.png?v=2";
 
 export function BrandLogo({
   size = "md",

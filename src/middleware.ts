@@ -18,6 +18,7 @@ const publicPaths = [
   "/api/auth/forgot-password",
   "/api/auth/verify-otp",
   "/api/auth/verify-login-otp",
+  "/api/auth/resend-login-otp",
   "/api/auth/reset-password",
   "/api/cron",
   "/api/v1",

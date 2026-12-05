@@ -3,7 +3,7 @@ export const APP_SHORT_NAME = "One Source";
 export const APP_TAGLINE = "Accounting System";
 export const HR_APP_NAME = "One Source Human Resources";
 export const HR_APP_TAGLINE = "Human Resources";
-export const LOGO_PATH = "/one-source-logo.png";
+export const LOGO_PATH = "/one-source-logo.png?v=2";
 export const LOGO_ALT = "One Source logo";
 
 /** Official brand palette from the One Source logo */

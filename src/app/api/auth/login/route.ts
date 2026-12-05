@@ -1,4 +1,4 @@
-import { NextRequest, after } from "next/server";
+import { NextRequest } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth";
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const smtpReady = await isSmtpConfigured();
     if (!smtpReady && process.env.NODE_ENV === "production") {
       return errorResponse(
-        "Could not send OTP email. Configure SMTP in Settings.",
+        "Could not send OTP email. Configure SMTP in Settings or Railway (SMTP_HOST / SMTP_USER / SMTP_PASS).",
         [],
         503
       );
@@ -58,21 +58,26 @@ export async function POST(request: NextRequest) {
       data: { otpCode: otp, otpExpiry },
     });
 
-    // Don't block the HTTP response on SMTP — OTP screen shows immediately.
-    after(() => {
-      void sendOtpEmail(user.email, otp, "login").then((mail) => {
-        if (!mail.sent) {
-          console.error("[login otp email]", mail.reason || "send failed");
-        }
-      });
-    });
+    // Await delivery so a bad SMTP password isn't reported as "OTP sent".
+    const mail = await sendOtpEmail(user.email, otp, "login");
+    if (!mail.sent) {
+      console.error("[login otp email]", mail.reason || "send failed");
+      const isAuthFail = /535|authentication|Invalid login/i.test(mail.reason || "");
+      return errorResponse(
+        isAuthFail
+          ? "OTP email failed: SMTP username/password rejected. Update SMTP_PASS in Railway Variables (and Settings → Email)."
+          : `OTP email failed: ${mail.reason || "mail server error"}. Check SMTP settings.`,
+        [],
+        503
+      );
+    }
 
     return successResponse(
       {
         requiresOtp: true,
         email: user.email,
         emailDelivered: true,
-        previewUrl: null,
+        previewUrl: mail.previewUrl || null,
       },
       `Password verified. OTP sent to ${user.email}.`
     );
@@ -80,7 +85,6 @@ export async function POST(request: NextRequest) {
     console.error("Login error:", error);
     const detail =
       error instanceof Error ? error.message : "Unexpected server error";
-    // Surface DB/config failures so production can be fixed without guessing
     return errorResponse(`Login failed: ${detail}`, [], 500);
   }
 }
